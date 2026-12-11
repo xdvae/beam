@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>beam</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --bg:#0d0f14; --panel:#171a22; --line:#262b37; --fg:#e8ebf2; --dim:#8a93a6; --accent:#6c8cff; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .center { min-height:100%; display:grid; place-items:center; padding:24px; }
+  .card { width:min(420px,100%); background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:32px; }
+  h1 { margin:0 0 4px; font-size:28px; letter-spacing:-.02em; }
+  p.sub { margin:0 0 24px; color:var(--dim); }
+  label { display:block; font-size:13px; color:var(--dim); margin-bottom:6px; }
+  input { width:100%; font:600 24px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing:.12em; text-align:center; text-transform:uppercase;
+          padding:14px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:10px; outline:none; }
+  input:focus { border-color:var(--accent); }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:12px 18px; }
+  .go { width:100%; margin-top:16px; background:var(--accent); color:#fff; font-weight:600; }
+  .go:disabled { opacity:.5; cursor:default; }
+  .err { margin-top:14px; color:var(--bad); min-height:1.5em; font-size:14px; }
+  #stage { position:fixed; inset:0; background:#000; display:none; }
+  canvas { width:100%; height:100%; object-fit:contain; display:block; background:#000; }
+  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:12px; align-items:center; padding:10px 14px;
+         background:linear-gradient(#000c, #0000); transition:opacity .25s; }
+  #bar.hide { opacity:0; pointer-events:none; }
+  #bar .grow { flex:1; }
+  #bar small { color:#cbd2e1; font-variant-numeric:tabular-nums; }
+  #bar button { background:#ffffff1f; color:#fff; padding:7px 12px; font-size:14px; }
+  #bar button:hover { background:#ffffff33; }
+  #status { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; color:#cbd2e1; text-align:center; padding:24px; }
+  #stage.hidecursor { cursor:none; }
+</style>
+</head>
+<body>
+
+<div class="center" id="entry">
+  <form class="card" id="form" autocomplete="off">
+    <h1>beam</h1>
+    <p class="sub">Enter the code your friend gave you to watch their screen.</p>
+    <label for="code">Stream code</label>
+    <input id="code" maxlength="9" placeholder="XXXX-XXXX" autofocus spellcheck="false" autocapitalize="characters">
+    <button class="go" id="watch" type="submit">Watch</button>
+    <div class="err" id="err"></div>
+  </form>
+</div>
+
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="status"></div>
+  <div id="bar">
+    <strong id="title">beam</strong>
+    <small id="stats"></small>
+    <span class="grow"></span>
+    <button id="fs" title="Fullscreen (F)">Fullscreen</button>
+    <button id="leave">Leave</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const entry = $("#entry"), stage = $("#stage"), cv = $("#cv"), bar = $("#bar");
+const ctx = cv.getContext("2d", { alpha: false, desynchronized: true });
+
+// ---------------------------------------------------------------- entry form
+const fmt = (v) => {
+  v = v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  return v.length > 4 ? v.slice(0, 4) + "-" + v.slice(4) : v;
+};
+$("#code").addEventListener("input", (e) => { e.target.value = fmt(e.target.value); $("#err").textContent = ""; });
+$("#form").addEventListener("submit", (e) => { e.preventDefault(); begin($("#code").value); });
+
+function fail(msg) {
+  leave(false);
+  entry.style.display = "";
+  $("#err").textContent = msg;
+  $("#watch").disabled = false;
+}
+
+// ---------------------------------------------------------------- state
+let ws = null, decoder = null, configuring = false, held = [], waitKey = false;
+let latest = null, rafId = 0, statTimer = 0, hideTimer = 0;
+let nFrames = 0, nBytes = 0, lastStat = performance.now(), shownW = 0, shownH = 0, info = {};
+let ended = false;
+
+async function begin(raw) {
+  const code = raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (code.length < 4) return fail("Enter the full code.");
+  if (!window.isSecureContext) return fail("This page needs HTTPS to decode video. Open the https:// link you were given.");
+  if (!("VideoDecoder" in window)) return fail("This browser can't decode video. Use a recent Chrome, Edge or Firefox.");
+  $("#watch").disabled = true;
+  try {
+    const r = await fetch("/api/room/" + code, { cache: "no-store" });
+    if (!r.ok) return fail("No live stream with that code. Check it and try again.");
+  } catch { return fail("Can't reach the server."); }
+
+  entry.style.display = "none";
+  stage.style.display = "block";
+  $("#title").textContent = code.slice(0, 4) + "-" + code.slice(4);
+  setStatus("Connecting…");
+  ended = false;
+  history.replaceState(null, "", "?c=" + code);
+
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/view/${code}`);
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") return onText(JSON.parse(ev.data));
+    onFrame(new Uint8Array(ev.data));
+  };
+  ws.onclose = () => { if (!ended && stage.style.display !== "none") { setStatus("Disconnected."); } };
+  ws.onerror = () => setStatus("Connection error.");
+
+  rafId = requestAnimationFrame(draw);
+  statTimer = setInterval(updateStats, 1000);
+  wake();
+}
+
+function leave(clean = true) {
+  clearInterval(statTimer); cancelAnimationFrame(rafId);
+  if (ws) { ws.onclose = null; try { ws.close(); } catch {} ws = null; }
+  resetDecoder();
+  if (latest) { latest.close(); latest = null; }
+  stage.style.display = "none";
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (clean) { entry.style.display = ""; $("#watch").disabled = false; history.replaceState(null, "", location.pathname); }
+}
+
+function onText(m) {
+  if (m.t === "hello") info = m;
+  if (m.t === "end") { ended = true; setStatus("The stream has ended."); }
+}
+
+function setStatus(t) { $("#status").textContent = t || ""; }
+
+// ---------------------------------------------------------------- decoding
+// H.264 in Annex-B: find the SPS to build the codec string (avc1.PPCCLL).
+function findNal(b, type) {
+  for (let i = 0; i + 4 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) {
+      if ((b[i + 3] & 31) === type) return i + 3;
+      i += 2;
+    }
+  }
+  return -1;
+}
+const hex2 = (n) => n.toString(16).padStart(2, "0");
+
+async function configure(au) {
+  const s = findNal(au, 7);
+  if (s < 0 || s + 4 > au.length) { setStatus("Waiting for a keyframe…"); return false; }
+  const codec = "avc1." + hex2(au[s + 1]) + hex2(au[s + 2]) + hex2(au[s + 3]);
+  const cfg = { codec, optimizeForLatency: true, hardwareAcceleration: "prefer-hardware", avc: { format: "annexb" } };
+  let sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
+  if (!sup.supported) {
+    cfg.hardwareAcceleration = "no-preference";
+    sup = await VideoDecoder.isConfigSupported(cfg).catch(() => ({ supported: false }));
+  }
+  if (!sup.supported) { fail("Your browser can't decode this stream (" + codec + "). Try Chrome or Edge."); return false; }
+  decoder = new VideoDecoder({
+    output: (f) => { if (latest) latest.close(); latest = f; },
+    error: (e) => { console.warn("decoder error", e); resetDecoder(); },
+  });
+  decoder.configure(cfg);
+  waitKey = false;
+  return true;
+}
+
+function resetDecoder() {
+  if (decoder && decoder.state !== "closed") { try { decoder.close(); } catch {} }
+  decoder = null; configuring = false; held = []; waitKey = true;
+}
+
+function onFrame(buf) {
+  if (buf.length < 10) return;
+  const key = (buf[0] & 1) === 1;
+  if (!decoder) {
+    if (configuring) { held.push(buf); return; }
+    if (!key) return;
+    configuring = true; held = [buf];
+    configure(buf.subarray(9)).then((ok) => {
+      configuring = false;
+      const h = held; held = [];
+      if (ok) { setStatus(""); h.forEach(decodeFrame); }
+    });
+    return;
+  }
+  decodeFrame(buf);
+}
+
+function decodeFrame(buf) {
+  if (!decoder || decoder.state !== "configured") return;
+  const key = (buf[0] & 1) === 1;
+  if (waitKey && !key) return;
+  // If the decoder is more than ~12 frames behind, skip ahead to the next keyframe.
+  if (!key && decoder.decodeQueueSize > 12) { waitKey = true; return; }
+  if (key) waitKey = false;
+  const dv = new DataView(buf.buffer, buf.byteOffset + 1, 8);
+  const ts = dv.getUint32(0) * 4294967296 + dv.getUint32(4);
+  try {
+    decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: ts, data: buf.subarray(9) }));
+    nBytes += buf.length;
+  } catch (e) { console.warn(e); resetDecoder(); }
+}
+
+// ---------------------------------------------------------------- rendering
+function draw() {
+  rafId = requestAnimationFrame(draw);
+  if (!latest) return;
+  const f = latest; latest = null;
+  if (cv.width !== f.displayWidth || cv.height !== f.displayHeight) {
+    cv.width = f.displayWidth; cv.height = f.displayHeight;
+    shownW = f.displayWidth; shownH = f.displayHeight;
+  }
+  ctx.drawImage(f, 0, 0);
+  f.close();
+  nFrames++;
+}
+
+function updateStats() {
+  const now = performance.now(), dt = (now - lastStat) / 1000;
+  lastStat = now;
+  const fps = Math.round(nFrames / dt), mbps = (nBytes * 8) / dt / 1e6;
+  nFrames = 0; nBytes = 0;
+  if (shownW) $("#stats").textContent = `${shownW}×${shownH} · ${fps} fps · ${mbps.toFixed(1)} Mbit/s`;
+}
+
+// ---------------------------------------------------------------- chrome
+function wake() {
+  bar.classList.remove("hide"); stage.classList.remove("hidecursor");
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => { bar.classList.add("hide"); stage.classList.add("hidecursor"); }, 2500);
+}
+stage.addEventListener("mousemove", wake);
+stage.addEventListener("touchstart", wake, { passive: true });
+const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen().catch(() => {});
+$("#fs").addEventListener("click", toggleFs);
+cv.addEventListener("dblclick", toggleFs);
+$("#leave").addEventListener("click", () => leave(true));
+addEventListener("keydown", (e) => { if (stage.style.display === "block" && (e.key === "f" || e.key === "F")) toggleFs(); });
+
+// Deep link: ?c=ABCD-EFGH starts straight away.
+const pre = new URLSearchParams(location.search).get("c");
+if (pre) { $("#code").value = fmt(pre); begin(pre); }
+</script>
+</body>
+</html>
