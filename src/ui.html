@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>beam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%232b4fd8'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #e8ecf3;
+    --sheet: #f6f8fc;
+    --ink: #18213b;
+    --mute: #5b6682;
+    --line: #c9d1e1;
+    --cobalt: #2b4fd8;
+    --cobalt-dark: #223fb0;
+    --lamp: #e5392f;
+    --ok: #1f7a4d;
+    --sans: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "SF Pro Display", Roboto, "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; min-height: 100vh; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--cobalt); outline-offset: 2px; }
+
+  .frame { max-width: 700px; margin: 0 auto; padding: 28px 24px 56px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 44px; }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 22px; letter-spacing: -0.03em; }
+  .lamp { width: 14px; height: 14px; border-radius: 50%; background: #aab3c8; box-shadow: inset 0 0 0 2px #fff6; transition: background .3s, box-shadow .3s; }
+  .lamp.on { background: var(--lamp); box-shadow: 0 0 0 4px #e5392f33, 0 0 18px 2px #e5392f66; animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 7px #e5392f1f, 0 0 26px 4px #e5392f55; } }
+  .quit { background: none; border: 0; color: var(--mute); padding: 6px 4px; font-size: 14px; }
+  .quit:hover { color: var(--ink); text-decoration: underline; }
+
+  h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.08; letter-spacing: -0.035em; font-weight: 780; margin: 0 0 10px; }
+  .lede { color: var(--mute); margin: 0 0 34px; max-width: 46ch; font-size: 17px; }
+
+  .view[hidden] { display: none; }
+
+  /* ---------- setup form ---------- */
+  fieldset { border: 0; margin: 0 0 26px; padding: 0; min-width: 0; }
+  legend { font-weight: 650; font-size: 15px; margin-bottom: 9px; padding: 0; }
+  .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 12px; background: var(--sheet); padding: 4px; gap: 2px; }
+  .seg label { position: relative; }
+  .seg input { position: absolute; opacity: 0; inset: 0; }
+  .seg span { display: block; padding: 9px 18px; border-radius: 9px; font-weight: 600; min-width: 62px; text-align: center; color: var(--mute); transition: background .15s, color .15s; }
+  .seg input:checked + span { background: var(--ink); color: #fff; }
+  .seg input:focus-visible + span { outline: 3px solid var(--cobalt); outline-offset: 2px; }
+  .seg input:not(:checked) + span:hover { color: var(--ink); background: #e9eef8; }
+  .hint { color: var(--mute); font-size: 14px; margin: 9px 0 0; max-width: 56ch; }
+
+  .who { border: 1px solid var(--line); border-radius: 14px; background: var(--sheet); overflow: hidden; }
+  .who label { display: grid; grid-template-columns: 22px 1fr; gap: 4px 12px; padding: 14px 16px; cursor: pointer; align-items: start; }
+  .who label + label { border-top: 1px solid var(--line); }
+  .who input { appearance: none; width: 20px; height: 20px; margin: 2px 0 0; border: 2px solid #98a3bd; border-radius: 50%; display: grid; place-content: center; background: #fff; }
+  .who input::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--cobalt); transform: scale(0); transition: transform .12s; }
+  .who input:checked { border-color: var(--cobalt); }
+  .who input:checked::before { transform: scale(1); }
+  .who b { font-weight: 650; display: block; }
+  .who small { color: var(--mute); font-size: 14px; display: block; }
+  .who .extra { grid-column: 2; display: none; gap: 10px; grid-template-columns: 1fr 1fr; margin-top: 8px; }
+  .who label:has(input:checked) .extra { display: grid; }
+  .who label:has(input:checked) { background: #fff; }
+  .field { display: grid; gap: 4px; font-size: 13px; color: var(--mute); }
+  .field input, .adv select, .adv input { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: #fff; width: 100%; font-size: 15px; color: var(--ink); }
+
+  details.adv { margin: 0 0 28px; }
+  details.adv summary { cursor: pointer; color: var(--mute); font-size: 14px; width: max-content; }
+  details.adv summary:hover { color: var(--ink); }
+  .adv .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; max-width: 460px; }
+
+  .go { background: var(--cobalt); color: #fff; border: 0; border-radius: 13px; padding: 0 30px; height: 54px; font-weight: 700; font-size: 17px; box-shadow: 0 1px 0 #fff3 inset, 0 6px 16px -6px #2b4fd899; transition: background .15s, transform .08s; }
+  .go:hover { background: var(--cobalt-dark); }
+  .go:active { transform: translateY(1px); }
+  .go:disabled { background: #9aa6c9; box-shadow: none; cursor: not-allowed; }
+  .ghost { white-space: nowrap; flex-shrink: 0; background: transparent; border: 1px solid #98a3bd; border-radius: 11px; padding: 0 18px; height: 42px; font-weight: 650; color: var(--ink); }
+  .ghost:hover { border-color: var(--ink); background: #fff; }
+  .ghost.stop { border-color: var(--lamp); color: #b32219; }
+  .ghost.stop:hover { background: #fdeceb; }
+
+  .notice { border-left: 4px solid var(--cobalt); background: var(--sheet); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 0 0 22px; font-size: 15px; }
+  .notice.warn { border-color: #d98a00; }
+  .notice.bad { border-color: var(--lamp); }
+  .notice p { margin: 0; }
+  .notice p + p { margin-top: 6px; }
+
+  /* ---------- starting ---------- */
+  .steps { list-style: none; padding: 0; margin: 0 0 28px; border-top: 1px solid var(--line); }
+  .steps li { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+  .steps .state { color: var(--mute); font-size: 14px; }
+  .steps li.fail { color: var(--mute); }
+  .steps li.win { font-weight: 650; }
+  .ico { width: 20px; height: 20px; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #c3cbe0; border-top-color: var(--cobalt); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- live ---------- */
+  .livebar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 30px; }
+  .livebar h1 { margin-bottom: 4px; }
+  .facts { color: var(--mute); margin: 0; }
+
+  .code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 0 0 8px; perspective: 700px; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .code .half { display: flex; gap: 7px; }
+  .tile { width: clamp(34px, 9.6vw, 64px); height: clamp(48px, 13vw, 88px); display: grid; place-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px;
+          font: 700 clamp(26px, 7.4vw, 52px)/1 var(--mono); color: var(--ink);
+          background-image: linear-gradient(to bottom, transparent calc(50% - 1px), #d6dcea calc(50% - 1px), #d6dcea calc(50% + 1px), transparent calc(50% + 1px));
+          box-shadow: 0 2px 0 #c0c9dc; transform-origin: 50% 50%; }
+  .code.flip .tile { animation: flip .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 70ms); }
+  @keyframes flip { from { transform: rotateX(-88deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  .code:hover .tile { border-color: #98a3bd; }
+  .codehint { color: var(--mute); font-size: 14px; margin: 0 0 30px; min-height: 21px; }
+
+  .linkrow { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin: 0 0 8px; }
+  .linkrow input { border: 1px solid var(--line); background: #fff; border-radius: 11px; padding: 0 14px; height: 42px; font-size: 15px; min-width: 0; color: var(--ink); }
+  .more { color: var(--mute); font-size: 14px; margin: 6px 0 26px; }
+  .more summary { cursor: pointer; width: max-content; }
+  .more ul { margin: 8px 0 0; padding-left: 18px; }
+  .more li { overflow-wrap: anywhere; }
+
+  .meters { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 26px 0 8px; }
+  .meters div { padding: 16px 0 14px; }
+  .meters div + div { padding-left: 20px; border-left: 1px solid var(--line); }
+  .meters b { display: block; font-size: 30px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .meters span { color: var(--mute); font-size: 14px; }
+  .spark { display: block; width: 100%; height: 56px; margin: 0 0 26px; }
+  .spark polyline { fill: none; stroke: var(--cobalt); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .spark path { fill: #2b4fd818; stroke: none; }
+
+  details.log { margin-top: 20px; font-size: 13px; color: var(--mute); }
+  details.log pre { white-space: pre-wrap; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 220px; overflow: auto; font: 12px/1.5 var(--mono); }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 520px) {
+    .linkrow { grid-template-columns: 1fr 1fr; } .linkrow input { grid-column: 1 / -1; }
+    .who .extra { grid-template-columns: 1fr; }
+    .meters b { font-size: 24px; } .meters div + div { padding-left: 12px; }
+    .seg span { padding: 9px 13px; min-width: 52px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lamp.on, .spin, .code.flip .tile { animation: none; }
+    .toast, .go, .seg span { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header>
+    <div class="mark"><span class="lamp" id="lamp" aria-hidden="true"></span>beam</div>
+    <button class="quit" id="quit" type="button">Quit beam</button>
+  </header>
+
+  <!-- setup -->
+  <main class="view" id="v-idle">
+    <h1>Share your screen</h1>
+    <p class="lede">Choose a quality, press start, and send your friends the code. They watch in their browser, nothing to install.</p>
+
+    <div class="notice bad" id="ffmpeg-warn" hidden>
+      <p><b>beam needs ffmpeg to capture your screen.</b></p>
+      <p id="ffmpeg-msg"></p>
+    </div>
+
+    <fieldset>
+      <legend>Quality</legend>
+      <div class="seg" id="res">
+        <label><input type="radio" name="res" value="720p"><span>720p</span></label>
+        <label><input type="radio" name="res" value="1080p"><span>1080p</span></label>
+        <label><input type="radio" name="res" value="1440p"><span>1440p</span></label>
+        <label><input type="radio" name="res" value="2160p"><span>4K</span></label>
+        <label><input type="radio" name="res" value="native"><span>Full screen size</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Frame rate</legend>
+      <div class="seg" id="fps">
+        <label><input type="radio" name="fps" value="30"><span>30</span></label>
+        <label><input type="radio" name="fps" value="60"><span>60</span></label>
+        <label><input type="radio" name="fps" value="120"><span>120</span></label>
+      </div>
+      <p class="hint" id="bw-hint"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Who can watch</legend>
+      <div class="who">
+        <label>
+          <input type="radio" name="mode" value="lan">
+          <span><b>People on my Wi-Fi</b><small>Fastest, and nothing to set up. Friends open a link on the same network.</small></span>
+        </label>
+        <label>
+          <input type="radio" name="mode" value="tunnel">
+          <span><b>Anyone with the link</b><small>Makes a public link for you. Needs the free cloudflared program installed.</small></span>
+        </label>
+        <label>
+          <input type="radio" name="mode" value="relay">
+          <span><b>Through my relay server</b><small>Best with several viewers at high quality: you upload once and the server shares it.</small>
+            <span class="extra">
+              <span class="field">Relay address<input id="relay-url" placeholder="https://beam-relay.onrender.com" autocomplete="off" spellcheck="false"></span>
+              <span class="field">Host key<input id="relay-key" type="password" placeholder="optional" autocomplete="off"></span>
+            </span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    <details class="adv">
+      <summary>More options</summary>
+      <div class="grid">
+        <label class="field">Encoder
+          <select id="encoder">
+            <option value="auto">Automatic (recommended)</option>
+            <option value="nvenc">NVIDIA</option>
+            <option value="amf">AMD</option>
+            <option value="qsv">Intel Quick Sync</option>
+            <option value="vaapi">VAAPI (Linux)</option>
+            <option value="x264">Software (no graphics card)</option>
+          </select>
+        </label>
+        <label class="field">Bitrate in Mbit/s
+          <input id="bitrate" inputmode="decimal" placeholder="Automatic">
+        </label>
+      </div>
+    </details>
+
+    <button class="go" id="start" type="button">Start sharing</button>
+  </main>
+
+  <!-- starting -->
+  <main class="view" id="v-starting" hidden>
+    <h1>Getting ready</h1>
+    <p class="lede">beam is finding the fastest way to capture and compress your screen on this computer.</p>
+    <ul class="steps" id="steps"></ul>
+    <button class="ghost" id="cancel" type="button">Cancel</button>
+  </main>
+
+  <!-- live -->
+  <main class="view" id="v-live" hidden>
+    <div class="livebar">
+      <div>
+        <h1>You're live</h1>
+        <p class="facts" id="facts"></p>
+      </div>
+      <button class="ghost stop" id="stop" type="button">Stop sharing</button>
+    </div>
+
+    <button class="code" id="code" type="button" aria-label="Stream code. Press to copy."></button>
+    <p class="codehint" id="codehint">Friends open the link below and type this code. Press it to copy.</p>
+
+    <div class="linkrow">
+      <input id="link" readonly aria-label="Invite link">
+      <button class="ghost" id="copy-link" type="button">Copy link</button>
+      <button class="ghost" id="copy-invite" type="button">Copy invite</button>
+    </div>
+    <details class="more" id="more" hidden><summary>Other addresses for this computer</summary><ul id="more-list"></ul></details>
+
+    <div id="notes"></div>
+
+    <div class="meters">
+      <div><b id="m-viewers">0</b><span>watching</span></div>
+      <div><b id="m-mbps">0</b><span>Mbit/s sent</span></div>
+      <div><b id="m-fps">0</b><span>frames per second</span></div>
+    </div>
+    <svg class="spark" id="spark" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"><path id="spark-fill"></path><polyline id="spark-line"></polyline></svg>
+  </main>
+
+  <!-- error -->
+  <main class="view" id="v-error" hidden>
+    <h1>Couldn't start sharing</h1>
+    <div class="notice bad"><p id="err-msg"></p></div>
+    <p><button class="go" id="retry" type="button">Back to settings</button></p>
+    <details class="log" id="logbox"><summary>Technical details</summary><pre id="log"></pre></details>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const ENC = { "h264_nvenc": "your NVIDIA graphics card", "h264_amf": "your AMD graphics card", "h264_qsv": "Intel Quick Sync", "h264_vaapi": "your graphics chip (VAAPI)", "libx264": "the processor (software)" };
+const SIZES = { "480p": [854, 480], "720p": [1280, 720], "1080p": [1920, 1080], "1440p": [2560, 1440], "2160p": [3840, 2160] };
+
+// The launch link carries a secret that this tab uses to talk to beam.
+let token = sessionStorage.getItem("beam-token") || "";
+const m = location.hash.match(/t=([A-Za-z0-9]+)/);
+if (m) { token = m[1]; sessionStorage.setItem("beam-token", token); history.replaceState(null, "", location.pathname); }
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "x-beam-token": token, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
+  if (r.status === 401 || r.status === 403) throw new Error("auth");
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Something went wrong");
+  return j;
+}
+
+// ---------------------------------------------------------------- settings
+const saved = (() => { try { return JSON.parse(localStorage.getItem("beam-settings") || "{}"); } catch { return {}; } })();
+const S = Object.assign({ res: "1080p", fps: "60", mode: "lan", relay_url: "", relay_key: "", encoder: "auto", bitrate: "" }, saved);
+function pick(name, v) { const el = document.querySelector(`input[name=${name}][value="${v}"]`); if (el) el.checked = true; }
+pick("res", S.res); pick("fps", S.fps); pick("mode", S.mode);
+$("#relay-url").value = S.relay_url; $("#relay-key").value = S.relay_key; $("#encoder").value = S.encoder; $("#bitrate").value = S.bitrate;
+const val = (name) => (document.querySelector(`input[name=${name}]:checked`) || {}).value;
+function readForm() {
+  Object.assign(S, { res: val("res"), fps: val("fps"), mode: val("mode"), relay_url: $("#relay-url").value.trim(), relay_key: $("#relay-key").value, encoder: $("#encoder").value, bitrate: $("#bitrate").value.trim() });
+  try { localStorage.setItem("beam-settings", JSON.stringify(S)); } catch {}
+  return S;
+}
+function updateHint() {
+  const f = readForm(); const fps = +f.fps; const sz = SIZES[f.res];
+  let t;
+  if (f.bitrate) t = `Each viewer receives about ${(+f.bitrate || 0).toFixed(0)} Mbit/s.`;
+  else if (sz) t = `Each viewer receives about ${Math.max(2.5, sz[0] * sz[1] * fps * 0.055 / 1e6).toFixed(0)} Mbit/s.`;
+  else t = "Each viewer receives about 7 Mbit/s at 1080p and 27 Mbit/s at 4K, at 60 frames per second.";
+  if (f.res === "2160p" || f.res === "1440p" || fps > 60) t += " This quality needs a graphics card encoder. beam checks yours and uses it.";
+  $("#bw-hint").textContent = t;
+}
+document.querySelectorAll("#v-idle input, #v-idle select").forEach((el) => el.addEventListener("input", updateHint));
+updateHint();
+
+// ---------------------------------------------------------------- actions
+let toastTimer = 0;
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 1600); }
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } catch {} t.remove(); }
+  toast(msg);
+}
+
+$("#start").addEventListener("click", async () => {
+  const f = readForm();
+  if (f.mode === "relay" && !/^https?:\/\//.test(f.relay_url)) { $("#relay-url").focus(); return toast("Enter the relay address first"); }
+  const bitrate = f.bitrate ? parseFloat(f.bitrate) : null;
+  if (f.bitrate && !(bitrate > 0)) { $("#bitrate").focus(); return toast("Bitrate must be a number"); }
+  $("#start").disabled = true;
+  try {
+    await api("/api/start", { res: f.res, fps: +f.fps, bitrate, encoder: f.encoder, mode: f.mode, relay_url: f.relay_url, relay_key: f.relay_key });
+    shown = ""; poll();
+  } catch (e) { toast(e.message === "auth" ? "Reopen beam to continue" : e.message); }
+  $("#start").disabled = false;
+});
+$("#stop").addEventListener("click", async () => { await api("/api/stop", {}).catch(() => {}); poll(); });
+$("#cancel").addEventListener("click", async () => { await api("/api/stop", {}).catch(() => {}); poll(); });
+$("#retry").addEventListener("click", async () => { await api("/api/stop", {}).catch(() => {}); poll(); });
+$("#quit").addEventListener("click", async () => { await api("/api/quit", {}).catch(() => {}); document.body.innerHTML = '<div class="frame"><h1>beam has closed</h1><p class="lede">You can close this tab.</p></div>'; });
+$("#code").addEventListener("click", () => copy(current.code || "", "Code copied"));
+$("#copy-link").addEventListener("click", () => copy($("#link").value, "Link copied"));
+$("#copy-invite").addEventListener("click", () => copy(`Watch my screen: ${$("#link").value}\nCode: ${current.code}`, "Invite copied"));
+
+// ---------------------------------------------------------------- rendering
+let shown = "", current = {}, history_ = [];
+function show(view) {
+  for (const v of ["idle", "starting", "live", "error"]) $("#v-" + v).hidden = v !== view;
+  $("#lamp").classList.toggle("on", view === "live");
+  document.title = view === "live" ? "Live · beam" : "beam";
+}
+const NS = "http://www.w3.org/2000/svg";
+function stepIcon(s) {
+  if (s.ok === null || s.ok === undefined) { const d = document.createElement("span"); d.className = "spin"; return d; }
+  const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("class", "ico");
+  const p = document.createElementNS(NS, "path"); p.setAttribute("fill", "none"); p.setAttribute("stroke-width", "2.2"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+  if (s.ok) { p.setAttribute("d", "M4 10.5l4 4 8-9"); p.setAttribute("stroke", "#1f7a4d"); } else { p.setAttribute("d", "M6 6l8 8M14 6l-8 8"); p.setAttribute("stroke", "#97a1ba"); }
+  svg.appendChild(p); return svg;
+}
+function renderSteps(steps) {
+  const ul = $("#steps"); ul.replaceChildren();
+  if (!steps.length) { const li = document.createElement("li"); li.innerHTML = '<span class="spin"></span><span>Starting</span><span></span>'; ul.appendChild(li); return; }
+  for (const s of steps) {
+    const li = document.createElement("li"); li.className = s.ok === true ? "win" : s.ok === false ? "fail" : "";
+    const a = document.createElement("span"); a.appendChild(stepIcon(s));
+    const b = document.createElement("span"); b.textContent = s.label;
+    const c = document.createElement("span"); c.className = "state"; c.textContent = s.ok === true ? "Using this" : s.ok === false ? "Not available" : "";
+    li.append(a, b, c); ul.appendChild(li);
+  }
+}
+function note(cls, text) { const d = document.createElement("div"); d.className = "notice " + cls; const p = document.createElement("p"); p.textContent = text; d.appendChild(p); return d; }
+
+function renderLive(live) {
+  const key = live.code + "|" + live.links.join(",");
+  if (shown !== "live:" + key) {
+    shown = "live:" + key; current = live; history_ = [];
+    const code = $("#code"); code.replaceChildren();
+    const raw = live.code.replace("-", ""); const half = Math.ceil(raw.length / 2);
+    [raw.slice(0, half), raw.slice(half)].forEach((part, gi) => {
+      const g = document.createElement("span"); g.className = "half";
+      [...part].forEach((ch, i) => { const t = document.createElement("span"); t.className = "tile"; t.textContent = ch; t.style.setProperty("--i", gi * half + i); g.appendChild(t); });
+      code.appendChild(g);
+    });
+    code.classList.remove("flip"); void code.offsetWidth; code.classList.add("flip");
+    code.dataset.copy = live.code; current.code = live.code;
+    const links = live.links; const primary = links.find((l) => !/\/\/localhost[:/]/.test(l)) || links[0];
+    $("#link").value = primary;
+    const rest = links.filter((l) => l !== primary); $("#more").hidden = !rest.length;
+    $("#more-list").replaceChildren(...rest.map((l) => { const li = document.createElement("li"); li.textContent = l; return li; }));
+    const size = live.w ? `${live.w}×${live.h}` : "your full screen";
+    $("#facts").textContent = `Sharing ${size} at ${live.fps} frames per second, compressed by ${ENC[live.enc] || live.enc}.`;
+    const notes = $("#notes"); notes.replaceChildren();
+    if (live.mode === "lan") notes.appendChild(note("", "These links work for people on your Wi-Fi or network. To share with friends elsewhere, stop and choose “Anyone with the link”."));
+    if (live.tls) notes.appendChild(note("warn", "The first time, a friend's browser shows a security warning because beam makes its own certificate. They choose Advanced, then Proceed."));
+    if (live.enc === "libx264" && ((live.h || 0) >= 1440 || live.fps > 60)) notes.appendChild(note("warn", "This computer is compressing video in software, so it may drop frames at this quality. For smooth 1440p or 4K you need an NVIDIA, AMD or Intel graphics encoder, or choose 1080p."));
+  }
+}
+function renderStats(s) {
+  if (!s) return;
+  $("#m-viewers").textContent = s.viewers; $("#m-mbps").textContent = s.mbps.toFixed(1); $("#m-fps").textContent = s.fps;
+  history_.push(s.mbps); if (history_.length > 60) history_.shift();
+  const max = Math.max(1, ...history_) * 1.15, step = 300 / 59;
+  const pts = history_.map((v, i) => [i * step, 54 - (v / max) * 50]);
+  $("#spark-line").setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+  $("#spark-fill").setAttribute("d", pts.length > 1 ? `M${pts[0][0]},56 L${pts.map((p) => p.join(",")).join(" L")} L${pts[pts.length - 1][0]},56 Z` : "");
+}
+
+async function poll() {
+  let st;
+  try { st = await api("/api/status"); }
+  catch (e) { if (e.message === "auth") { document.body.innerHTML = '<div class="frame"><h1>Open beam again</h1><p class="lede">This tab lost its link to beam. Start beam again and use the page it opens.</p></div>'; return; } return; }
+  if (st.state === "idle") {
+    show("idle");
+    const w = $("#ffmpeg-warn"); w.hidden = !st.ffmpeg_problem; $("#ffmpeg-msg").textContent = st.ffmpeg_problem || ""; $("#start").disabled = !!st.ffmpeg_problem;
+    shown = "idle";
+  } else if (st.state === "starting") { show("starting"); renderSteps(st.steps); }
+  else if (st.state === "live" && st.live) { show("live"); renderLive(st.live); renderStats(st.stats); }
+  else if (st.state === "error") {
+    show("error"); $("#err-msg").textContent = st.error || "Something went wrong.";
+    $("#log").textContent = (st.log || []).join("\n"); $("#logbox").hidden = !(st.log || []).length;
+  }
+}
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

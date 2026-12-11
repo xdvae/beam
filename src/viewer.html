@@ -6,44 +6,65 @@
 <title>beam</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; --bg:#0d0f14; --panel:#171a22; --line:#262b37; --fg:#e8ebf2; --dim:#8a93a6; --accent:#6c8cff; --bad:#ff6b6b; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  :root { --paper:#e8ecf3; --sheet:#f6f8fc; --ink:#18213b; --mute:#5b6682; --line:#c9d1e1; --cobalt:#2b4fd8; --cobalt-dark:#223fb0; --lamp:#e5392f;
+          --sans:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"SF Pro Display",Roboto,"Helvetica Neue",sans-serif;
+          --mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,"Liberation Mono",monospace; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--paper); color:var(--ink); font:16px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
+  button, input { font:inherit; color:inherit; }
+  :focus-visible { outline:3px solid var(--cobalt); outline-offset:2px; }
   .center { min-height:100%; display:grid; place-items:center; padding:24px; }
-  .card { width:min(420px,100%); background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:32px; }
-  h1 { margin:0 0 4px; font-size:28px; letter-spacing:-.02em; }
-  p.sub { margin:0 0 24px; color:var(--dim); }
-  label { display:block; font-size:13px; color:var(--dim); margin-bottom:6px; }
-  input { width:100%; font:600 24px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing:.12em; text-align:center; text-transform:uppercase;
-          padding:14px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:10px; outline:none; }
-  input:focus { border-color:var(--accent); }
-  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:12px 18px; }
-  .go { width:100%; margin-top:16px; background:var(--accent); color:#fff; font-weight:600; }
-  .go:disabled { opacity:.5; cursor:default; }
-  .err { margin-top:14px; color:var(--bad); min-height:1.5em; font-size:14px; }
+  .sheet { width:min(560px,100%); }
+  .mark { display:flex; align-items:center; gap:10px; font-weight:800; font-size:22px; letter-spacing:-.03em; margin-bottom:40px; }
+  .lamp { width:14px; height:14px; border-radius:50%; background:#aab3c8; box-shadow:inset 0 0 0 2px #fff6; }
+  h1 { font-size:clamp(30px,6vw,42px); line-height:1.08; letter-spacing:-.035em; font-weight:780; margin:0 0 10px; }
+  .sub { color:var(--mute); margin:0 0 30px; font-size:17px; }
+  .codebox { position:relative; display:flex; flex-wrap:wrap; gap:8px 20px; margin-bottom:24px; cursor:text; }
+  .codebox input { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; }
+  .half { display:flex; gap:7px; }
+  .tile { width:clamp(30px,9vw,56px); height:clamp(44px,12.5vw,78px); display:grid; place-items:center; background:#fff; border:1px solid var(--line); border-radius:10px;
+          font:700 clamp(24px,7vw,44px)/1 var(--mono); color:var(--ink); box-shadow:0 2px 0 #c0c9dc; position:relative;
+          background-image:linear-gradient(to bottom,transparent calc(50% - 1px),#d6dcea calc(50% - 1px),#d6dcea calc(50% + 1px),transparent calc(50% + 1px)); }
+  .codebox:focus-within .tile.next { border-color:var(--cobalt); box-shadow:0 0 0 3px #2b4fd833, 0 2px 0 #c0c9dc; }
+  .codebox:focus-within .tile.next::after { content:""; width:2px; height:46%; background:var(--cobalt); animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .go { background:var(--cobalt); color:#fff; border:0; border-radius:13px; padding:0 34px; height:54px; font-weight:700; font-size:17px; cursor:pointer; box-shadow:0 1px 0 #fff3 inset,0 6px 16px -6px #2b4fd899; }
+  .go:hover { background:var(--cobalt-dark); }
+  .go:disabled { background:#9aa6c9; box-shadow:none; cursor:not-allowed; }
+  .err { margin-top:16px; min-height:1.5em; color:#b32219; font-weight:600; }
+  .foot { margin-top:44px; color:var(--mute); font-size:14px; max-width:46ch; }
+
   #stage { position:fixed; inset:0; background:#000; display:none; }
   canvas { width:100%; height:100%; object-fit:contain; display:block; background:#000; }
-  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:12px; align-items:center; padding:10px 14px;
-         background:linear-gradient(#000c, #0000); transition:opacity .25s; }
+  #bar { position:fixed; left:0; right:0; top:0; display:flex; gap:14px; align-items:center; padding:12px 16px; background:linear-gradient(#000c,#0000); transition:opacity .25s; color:#fff; }
   #bar.hide { opacity:0; pointer-events:none; }
   #bar .grow { flex:1; }
-  #bar small { color:#cbd2e1; font-variant-numeric:tabular-nums; }
-  #bar button { background:#ffffff1f; color:#fff; padding:7px 12px; font-size:14px; }
-  #bar button:hover { background:#ffffff33; }
-  #status { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; color:#cbd2e1; text-align:center; padding:24px; }
+  #bar .lamp { background:var(--lamp); box-shadow:0 0 0 4px #e5392f40, 0 0 14px 2px #e5392f80; }
+  #bar strong { font-family:var(--mono); letter-spacing:.06em; }
+  #bar small { color:#d3d9e8; font-variant-numeric:tabular-nums; font-size:14px; }
+  #bar button { background:#ffffff22; color:#fff; border:1px solid #ffffff33; border-radius:10px; padding:8px 14px; cursor:pointer; font-weight:600; }
+  #bar button:hover { background:#ffffff3a; }
+  #status { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; color:#d3d9e8; text-align:center; padding:24px; font-size:18px; }
   #stage.hidecursor { cursor:none; }
+  @media (prefers-reduced-motion:reduce) { .codebox:focus-within .tile.next::after { animation:none; } }
 </style>
 </head>
 <body>
 
 <div class="center" id="entry">
-  <form class="card" id="form" autocomplete="off">
-    <h1>beam</h1>
-    <p class="sub">Enter the code your friend gave you to watch their screen.</p>
-    <label for="code">Stream code</label>
-    <input id="code" maxlength="9" placeholder="XXXX-XXXX" autofocus spellcheck="false" autocapitalize="characters">
+  <form class="sheet" id="form" autocomplete="off">
+    <div class="mark"><span class="lamp" aria-hidden="true"></span>beam</div>
+    <h1>Watch a stream</h1>
+    <p class="sub">Type the code your friend gave you.</p>
+    <label class="codebox" id="codebox">
+      <span class="sr" hidden>Stream code</span>
+      <input id="code" maxlength="12" autofocus spellcheck="false" autocapitalize="characters" aria-label="Stream code">
+      <span class="half" aria-hidden="true"><span class="tile"></span><span class="tile"></span><span class="tile"></span><span class="tile"></span></span>
+      <span class="half" aria-hidden="true"><span class="tile"></span><span class="tile"></span><span class="tile"></span><span class="tile"></span></span>
+    </label>
     <button class="go" id="watch" type="submit">Watch</button>
-    <div class="err" id="err"></div>
+    <div class="err" id="err" role="alert"></div>
+    <p class="foot">Works in Chrome, Edge and Firefox. Nothing to install.</p>
   </form>
 </div>
 
@@ -51,7 +72,7 @@
   <canvas id="cv"></canvas>
   <div id="status"></div>
   <div id="bar">
-    <strong id="title">beam</strong>
+    <span class="lamp" aria-hidden="true"></span><strong id="title">beam</strong>
     <small id="stats"></small>
     <span class="grow"></span>
     <button id="fs" title="Fullscreen (F)">Fullscreen</button>
@@ -66,12 +87,16 @@ const entry = $("#entry"), stage = $("#stage"), cv = $("#cv"), bar = $("#bar");
 const ctx = cv.getContext("2d", { alpha: false, desynchronized: true });
 
 // ---------------------------------------------------------------- entry form
-const fmt = (v) => {
-  v = v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-  return v.length > 4 ? v.slice(0, 4) + "-" + v.slice(4) : v;
-};
-$("#code").addEventListener("input", (e) => { e.target.value = fmt(e.target.value); $("#err").textContent = ""; });
+const tiles = [...document.querySelectorAll("#codebox .tile")];
+const clean = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+function paint() {
+  const v = clean($("#code").value);
+  tiles.forEach((t, i) => { t.textContent = v[i] || ""; t.classList.toggle("next", i === Math.min(v.length, 7)); });
+}
+$("#code").addEventListener("input", (e) => { e.target.value = clean(e.target.value); paint(); $("#err").textContent = ""; });
+$("#code").addEventListener("focus", paint);
 $("#form").addEventListener("submit", (e) => { e.preventDefault(); begin($("#code").value); });
+paint();
 
 function fail(msg) {
   leave(false);
@@ -244,7 +269,7 @@ addEventListener("keydown", (e) => { if (stage.style.display === "block" && (e.k
 
 // Deep link: ?c=ABCD-EFGH starts straight away.
 const pre = new URLSearchParams(location.search).get("c");
-if (pre) { $("#code").value = fmt(pre); begin(pre); }
+if (pre) { $("#code").value = clean(pre); paint(); begin(pre); }
 </script>
 </body>
 </html>

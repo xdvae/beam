@@ -13,7 +13,9 @@ friends:  open the link, type K7QM-2XPD
 
 **Linux**: install ffmpeg (`sudo apt install ffmpeg`), then run `./beam`.
 
-That's the whole thing. beam finds the fastest way to capture and encode on your machine, starts a server and prints a code and link.
+A control panel opens in your browser. Pick a quality and who can watch, press **Start sharing**, and send friends the code and link. beam finds the fastest way to capture and compress on your machine by itself, and shows you what it picked.
+
+Prefer a terminal? `beam host` does the same thing with flags (everything below), and `beam gui` reopens the control panel.
 
 ## Getting friends who are not on your network
 
@@ -53,7 +55,7 @@ Software x264 is fine for 1080p60 but cannot do 4K60 on most CPUs. You'll see wh
 
 Bandwidth per viewer is the bitrate (about 7 Mbit/s for 1080p60, 27 for 4K60). Without a relay, you upload that once per viewer.
 
-## All options
+## Command line options
 
 `beam --help` lists everything. Useful extras: `--code MYCODE` (pick your own code), `--gop 1` (keyframe every second: faster joins), `--verbose` (show why a capture method failed), `--print-command` (show the exact ffmpeg command).
 

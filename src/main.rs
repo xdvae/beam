@@ -1,4 +1,5 @@
 mod capture;
+mod gui;
 mod hub;
 mod server;
 
@@ -43,6 +44,8 @@ struct Cli {
 enum Cmd {
     /// Share your screen (this is what runs if you just start beam)
     Host(HostArgs),
+    /// Open the beam app window (this is what runs when you double-click beam)
+    Gui(GuiArgs),
     /// Run a relay server so streamers don't have to upload to every viewer themselves
     Relay(RelayArgs),
 }
@@ -103,6 +106,19 @@ struct HostArgs {
     /// Print the ffmpeg command that is used
     #[arg(long)]
     print_command: bool,
+    /// Machine-readable output, used by the app window
+    #[arg(long, hide = true)]
+    json: bool,
+}
+
+#[derive(Args, Clone)]
+struct GuiArgs {
+    /// Port viewers connect to
+    #[arg(long, default_value_t = 8787)]
+    port: u16,
+    /// Don't open the browser automatically
+    #[arg(long)]
+    no_open: bool,
 }
 
 #[derive(Args, Clone)]
@@ -125,21 +141,34 @@ async fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let double_clicked = std::env::args().len() == 1;
     let cli = Cli::parse();
+    let json = matches!(&cli.cmd, Some(Cmd::Host(h)) if h.json);
     let res = match cli.cmd {
         Some(Cmd::Relay(r)) => relay(r).await,
         Some(Cmd::Host(h)) => host(h).await,
+        Some(Cmd::Gui(g)) => gui::run(g.port, g.no_open).await,
+        None if double_clicked => gui::run(8787, false).await,
         None => host(cli.host).await,
     };
     if let Err(e) = &res {
-        eprintln!("\nError: {e:#}");
+        if json {
+            emit(serde_json::json!({"ev": "error", "msg": format!("{e:#}")}));
+        } else {
+            eprintln!("\nError: {e:#}");
+        }
     }
-    if cfg!(windows) && double_clicked {
+    if cfg!(windows) && double_clicked && !json {
         eprintln!("\nPress Enter to close this window.");
         let _ = std::io::stdin().read_line(&mut String::new());
     }
     if res.is_err() {
         std::process::exit(1);
     }
+}
+
+fn emit(v: serde_json::Value) {
+    use std::io::Write;
+    println!("{v}");
+    let _ = std::io::stdout().flush();
 }
 
 // ------------------------------------------------------------------- relay
@@ -235,6 +264,7 @@ async fn host(a: HostArgs) -> Result<()> {
         gop_secs: a.gop.max(0.2),
         display: a.display.clone(),
         verbose: a.verbose,
+        json: a.json,
     };
 
     // 1. Start the server first, so a busy port is reported before the slow probing.
@@ -257,7 +287,10 @@ async fn host(a: HostArgs) -> Result<()> {
         });
         local_room = Some(hub.open(&code).map_err(anyhow::Error::msg)?);
         if a.tunnel {
-            let (child, url) = start_tunnel(a.port).await?;
+            if a.json {
+                emit(serde_json::json!({"ev": "step", "msg": "Opening your public link"}));
+            }
+            let (child, url) = start_tunnel(a.port, a.json).await?;
             tunnel = Some(child);
             links.push(format!("{url}/?c={code}"));
         } else {
@@ -279,7 +312,7 @@ async fn host(a: HostArgs) -> Result<()> {
     // 2. Find a capture + encode pipeline that works here.
     let chosen = capture::choose(&ffmpeg, &opts).await?;
     let plan = chosen.plan;
-    if a.print_command || a.verbose {
+    if (a.print_command || a.verbose) && !a.json {
         println!("\n{}\n", plan.command_line(&ffmpeg, a.verbose));
     }
     let (w, h) = chosen.size.unwrap_or((0, 0));
@@ -310,25 +343,55 @@ async fn host(a: HostArgs) -> Result<()> {
         Some((w, h)) => format!("{w}x{h}"),
         None => "native size".into(),
     };
-    println!("\n  ┌──────────────────────────────────────────────");
-    println!("  │  You're live!   {} @ {} fps, ~{:.0} Mbit/s", size_txt, a.fps, chosen.kbps as f32 / 1000.0);
-    println!("  │");
-    println!("  │  Code:  {}", pretty_code(&code));
-    for (i, l) in links.iter().enumerate() {
-        println!("  │  {}  {}", if i == 0 { "Link: " } else { "      " }, l);
-    }
-    println!("  └──────────────────────────────────────────────");
-    println!("  Viewers open the link (or the address without ?c=...) in Chrome, Edge or Firefox and type the code.");
-    if remote_base.is_none() && !a.tunnel {
-        println!("  These links work on your network. For friends elsewhere, run again with --tunnel,");
-        println!("  forward port {} on your router, or use --server with a relay. See the README.", a.port);
-        if tls {
-            println!("  The first time, the browser shows a certificate warning (self-signed). Click Advanced > Proceed.");
+    if a.json {
+        let mode = if remote_base.is_some() { "relay" } else if a.tunnel { "tunnel" } else { "lan" };
+        emit(serde_json::json!({
+            "ev": "live", "code": pretty_code(&code), "links": links, "w": w, "h": h,
+            "fps": a.fps, "kbps": chosen.kbps, "enc": plan.encoder_name,
+            "capture": plan.capture_name, "mode": mode, "tls": tls && remote_base.is_none(),
+        }));
+    } else {
+        println!("\n  ┌──────────────────────────────────────────────");
+        println!("  │  You're live!   {} @ {} fps, ~{:.0} Mbit/s", size_txt, a.fps, chosen.kbps as f32 / 1000.0);
+        println!("  │");
+        println!("  │  Code:  {}", pretty_code(&code));
+        for (i, l) in links.iter().enumerate() {
+            println!("  │  {}  {}", if i == 0 { "Link: " } else { "      " }, l);
         }
+        println!("  └──────────────────────────────────────────────");
+        println!("  Viewers open the link (or the address without ?c=...) in Chrome, Edge or Firefox and type the code.");
+        if remote_base.is_none() && !a.tunnel {
+            println!("  These links work on your network. For friends elsewhere, run again with --tunnel,");
+            println!("  forward port {} on your router, or use --server with a relay. See the README.", a.port);
+            if tls {
+                println!("  The first time, the browser shows a certificate warning (self-signed). Click Advanced > Proceed.");
+            }
+        }
+        println!("  Press Ctrl+C to stop.\n");
     }
-    println!("  Press Ctrl+C to stop.\n");
 
     // 5. Stream.
+    let stop = Arc::new(tokio::sync::Notify::new());
+    {
+        let s = stop.clone();
+        tokio::spawn(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            s.notify_one();
+        });
+        if a.json {
+            // The app window asks us to stop by sending "stop", or by closing our stdin.
+            let s = stop.clone();
+            tokio::spawn(async move {
+                let mut l = BufReader::new(tokio::io::stdin()).lines();
+                while let Ok(Some(line)) = l.next_line().await {
+                    if line.trim() == "stop" {
+                        break;
+                    }
+                }
+                s.notify_one();
+            });
+        }
+    }
     let mut child = capture::spawn(&ffmpeg, &plan, a.verbose)?;
     let mut stdout = child.stdout.take().context("no ffmpeg output")?;
     let mut split = capture::AuSplitter::default();
@@ -361,17 +424,23 @@ async fn host(a: HostArgs) -> Result<()> {
                 if err.is_some() { break; }
                 if tick.elapsed() >= Duration::from_secs(1) {
                     let dt = tick.elapsed().as_secs_f64();
-                    print!("\r  live · {} watching · {:.1} Mbit/s · {:.0} fps        ",
-                        viewers.load(Ordering::Relaxed), bytes_sec as f64 * 8.0 / dt / 1e6, frames_sec as f64 / dt);
-                    use std::io::Write;
-                    let _ = std::io::stdout().flush();
+                    let (mbps, fps) = (bytes_sec as f64 * 8.0 / dt / 1e6, frames_sec as f64 / dt);
+                    if a.json {
+                        emit(serde_json::json!({"ev": "stats", "viewers": viewers.load(Ordering::Relaxed), "mbps": (mbps * 10.0).round() / 10.0, "fps": fps.round()}));
+                    } else {
+                        print!("\r  live · {} watching · {:.1} Mbit/s · {:.0} fps        ", viewers.load(Ordering::Relaxed), mbps, fps);
+                        use std::io::Write;
+                        let _ = std::io::stdout().flush();
+                    }
                     bytes_sec = 0; frames_sec = 0; tick = Instant::now();
                 }
             }
-            _ = tokio::signal::ctrl_c() => { break; }
+            _ = stop.notified() => { break; }
         }
     }
-    println!();
+    if !a.json {
+        println!();
+    }
     let _ = child.kill().await;
     // Tell viewers the stream ended, and give the message a moment to go out.
     hub.close(&code);
@@ -386,7 +455,11 @@ async fn host(a: HostArgs) -> Result<()> {
     if frames_total == 0 {
         bail!("ffmpeg produced no video. Run again with --verbose to see its messages.");
     }
-    println!("Stream stopped.");
+    if a.json {
+        emit(serde_json::json!({"ev": "stopped"}));
+    } else {
+        println!("Stream stopped.");
+    }
     Ok(())
 }
 
@@ -446,9 +519,11 @@ async fn connect_remote(
 
 // ------------------------------------------------------------------ tunnel
 
-async fn start_tunnel(port: u16) -> Result<(Child, String)> {
+async fn start_tunnel(port: u16, json: bool) -> Result<(Child, String)> {
     let exe = if cfg!(windows) { "cloudflared.exe" } else { "cloudflared" };
-    println!("Starting a Cloudflare quick tunnel...");
+    if !json {
+        println!("Starting a Cloudflare quick tunnel...");
+    }
     let mut child = Command::new(exe)
         .args(["tunnel", "--no-autoupdate", "--url", &format!("http://127.0.0.1:{port}")])
         .stdin(Stdio::null())

@@ -31,6 +31,8 @@ pub struct CaptureOpts {
     pub gop_secs: f32,
     pub display: Option<String>,
     pub verbose: bool,
+    /// Print machine-readable events instead of human text (used by the app window).
+    pub json: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -474,14 +476,26 @@ pub async fn choose(ffmpeg: &Path, o: &CaptureOpts) -> Result<Chosen> {
         bail!("no capture method is available for --capture {} --encoder {}", o.capture, o.encoder);
     }
 
-    println!("Finding the best way to capture your screen:");
+    if !o.json {
+        println!("Finding the best way to capture your screen:");
+    }
     for mut plan in cands {
-        print!("  {:<34}", plan.label());
         use std::io::Write;
+        if o.json {
+            println!("{}", serde_json::json!({"ev": "trying", "label": plan.label()}));
+        } else {
+            print!("  {:<34}", plan.label());
+        }
         let _ = std::io::stdout().flush();
-        match probe(ffmpeg, &plan).await {
+        let res = probe(ffmpeg, &plan).await;
+        if o.json {
+            println!("{}", serde_json::json!({"ev": "try", "label": plan.label(), "ok": res.is_ok()}));
+        }
+        match res {
             Ok(size) => {
-                println!("ok");
+                if !o.json {
+                    println!("ok");
+                }
                 let kbps = match (o.bitrate_mbps, size) {
                     (Some(m), _) => (m * 1000.0) as u32,
                     (None, Some((w, h))) => auto_kbps(w, h, o.fps),
@@ -492,8 +506,10 @@ pub async fn choose(ffmpeg: &Path, o: &CaptureOpts) -> Result<Chosen> {
                 return Ok(Chosen { plan, size, kbps });
             }
             Err(e) => {
-                println!("no");
-                if o.verbose {
+                if !o.json {
+                    println!("no");
+                }
+                if o.verbose && !o.json {
                     eprintln!("      {e}");
                 }
             }
