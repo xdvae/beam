@@ -46,7 +46,7 @@ jobs:
           path: beam-windows-x64.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -57,6 +57,9 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'beam (latest build)' }}
+          body: Windows zip includes ffmpeg. Unzip, double-click beam.exe. Linux needs ffmpeg installed. See the README.
           files: |
             beam-linux-x64.tar.gz
             beam-windows-x64.zip
